@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pomodoro Timer</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: #1a1a2e;
+      color: #eee;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 32px;
+    }
+
+    h1 {
+      font-size: 1.4rem;
+      font-weight: 400;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      color: #aaa;
+    }
+
+    .mode-tabs {
+      display: flex;
+      gap: 8px;
+    }
+
+    .mode-tab {
+      padding: 8px 20px;
+      border-radius: 20px;
+      border: none;
+      background: transparent;
+      color: #888;
+      font-size: 0.9rem;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .mode-tab:hover {
+      color: #ccc;
+    }
+
+    .mode-tab.active {
+      background: rgba(255, 255, 255, 0.1);
+      color: #fff;
+    }
+
+    .timer-ring-container {
+      position: relative;
+      width: 280px;
+      height: 280px;
+    }
+
+    .timer-ring-container svg {
+      transform: rotate(-90deg);
+    }
+
+    .ring-bg {
+      fill: none;
+      stroke: #2a2a4a;
+      stroke-width: 8;
+    }
+
+    .ring-progress {
+      fill: none;
+      stroke: #e74c3c;
+      stroke-width: 8;
+      stroke-linecap: round;
+      transition: stroke-dashoffset 1s linear, stroke 0.4s;
+    }
+
+    .timer-display {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      text-align: center;
+    }
+
+    #time-text {
+      font-size: 4rem;
+      font-weight: 200;
+      letter-spacing: 0.05em;
+      font-variant-numeric: tabular-nums;
+    }
+
+    #mode-label {
+      font-size: 0.85rem;
+      color: #888;
+      margin-top: 4px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
+
+    .controls {
+      display: flex;
+      gap: 16px;
+      align-items: center;
+    }
+
+    .btn {
+      padding: 14px 40px;
+      border-radius: 30px;
+      border: none;
+      font-size: 1rem;
+      cursor: pointer;
+      transition: transform 0.1s, opacity 0.2s;
+      font-weight: 500;
+      letter-spacing: 0.05em;
+    }
+
+    .btn:active {
+      transform: scale(0.96);
+    }
+
+    .btn-primary {
+      background: #e74c3c;
+      color: #fff;
+      min-width: 130px;
+    }
+
+    .btn-primary.running {
+      background: #c0392b;
+    }
+
+    .btn-secondary {
+      background: rgba(255,255,255,0.08);
+      color: #aaa;
+      padding: 14px 20px;
+    }
+
+    .btn-secondary:hover {
+      background: rgba(255,255,255,0.14);
+      color: #eee;
+    }
+
+    .session-info {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      color: #666;
+      font-size: 0.85rem;
+    }
+
+    .session-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #2a2a4a;
+      transition: background 0.3s;
+    }
+
+    .session-dot.done {
+      background: #e74c3c;
+    }
+
+    .notification {
+      position: fixed;
+      top: 24px;
+      right: 24px;
+      background: #2ecc71;
+      color: #fff;
+      padding: 12px 24px;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      opacity: 0;
+      transform: translateY(-10px);
+      transition: opacity 0.3s, transform 0.3s;
+      pointer-events: none;
+    }
+
+    .notification.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  </style>
+</head>
+<body>
+
+  <h1>Pomodoro Timer</h1>
+
+  <div class="mode-tabs" id="mode-tabs">
+    <button class="mode-tab active" data-mode="work">Work</button>
+    <button class="mode-tab" data-mode="shortBreak">Short Break</button>
+    <button class="mode-tab" data-mode="longBreak">Long Break</button>
+  </div>
+
+  <div class="timer-ring-container">
+    <svg width="280" height="280" viewBox="0 0 280 280">
+      <circle class="ring-bg" cx="140" cy="140" r="126"/>
+      <circle class="ring-progress" id="ring" cx="140" cy="140" r="126"/>
+    </svg>
+    <div class="timer-display">
+      <div id="time-text">25:00</div>
+      <div id="mode-label">Focus Time</div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <button class="btn btn-secondary" id="btn-reset" title="リセット">↺</button>
+    <button class="btn btn-primary" id="btn-start">Start</button>
+    <button class="btn btn-secondary" id="btn-skip" title="次のセッション">▶▶</button>
+  </div>
+
+  <div class="session-info">
+    <span>Session:</span>
+    <div class="session-dot" id="dot-1"></div>
+    <div class="session-dot" id="dot-2"></div>
+    <div class="session-dot" id="dot-3"></div>
+    <div class="session-dot" id="dot-4"></div>
+  </div>
+
+  <div class="notification" id="notification"></div>
+
+  <script>
+    // ─── Timer クラス ─────────────────────────────────────────
+    // タイマーのカウントダウンロジックを管理する
+    class Timer {
+      #duration;
+      #remaining;
+      #intervalId = null;
+      #onTick;
+      #onComplete;
+
+      constructor(durationSeconds, onTick, onComplete) {
+        this.#duration = durationSeconds;
+        this.#remaining = durationSeconds;
+        this.#onTick = onTick;
+        this.#onComplete = onComplete;
+      }
+
+      get remaining() { return this.#remaining; }
+      get duration()  { return this.#duration; }
+      get isRunning() { return this.#intervalId !== null; }
+
+      start() {
+        if (this.isRunning || this.#remaining <= 0) return;
+        this.#intervalId = setInterval(() => {
+          this.#remaining--;
+          this.#onTick(this.#remaining);
+          if (this.#remaining <= 0) {
+            this.#clearInterval();
+            this.#onComplete();
+          }
+        }, 1000);
+      }
+
+      pause() {
+        this.#clearInterval();
+      }
+
+      reset(newDuration = null) {
+        this.#clearInterval();
+        if (newDuration !== null) this.#duration = newDuration;
+        this.#remaining = this.#duration;
+        this.#onTick(this.#remaining);
+      }
+
+      #clearInterval() {
+        if (this.#intervalId !== null) {
+          clearInterval(this.#intervalId);
+          this.#intervalId = null;
+        }
+      }
+    }
+
+    // ─── PomodoroSession クラス ───────────────────────────────
+    // セッション管理（作業・短い休憩・長い休憩のサイクル）を担当
+    class PomodoroSession {
+      static MODES = {
+        work:       { label: 'Focus Time',  duration: 25 * 60, color: '#e74c3c' },
+        shortBreak: { label: 'Short Break', duration:  5 * 60, color: '#3498db' },
+        longBreak:  { label: 'Long Break',  duration: 15 * 60, color: '#2ecc71' },
+      };
+
+      #completedWork = 0;
+      #currentMode = 'work';
+
+      get currentMode()     { return this.#currentMode; }
+      get completedWork()   { return this.#completedWork; }
+      get modeConfig()      { return PomodoroSession.MODES[this.#currentMode]; }
+
+      setMode(mode) {
+        this.#currentMode = mode;
+      }
+
+      // 作業セッション完了時に呼ぶ
+      completeWork() {
+        this.#completedWork++;
+        this.#currentMode = (this.#completedWork % 4 === 0) ? 'longBreak' : 'shortBreak';
+        return this.#currentMode;
+      }
+
+      // 休憩完了時に呼ぶ
+      completeBreak() {
+        this.#currentMode = 'work';
+        return 'work';
+      }
+    }
+
+    // ─── TimerDisplay クラス ──────────────────────────────────
+    // DOM 操作をカプセル化したビュークラス
+    class TimerDisplay {
+      #timeEl   = document.getElementById('time-text');
+      #labelEl  = document.getElementById('mode-label');
+      #ring     = document.getElementById('ring');
+      #btnStart = document.getElementById('btn-start');
+      #dots     = [1,2,3,4].map(i => document.getElementById(`dot-${i}`));
+      #notifEl  = document.getElementById('notification');
+      #notifTimer = null;
+
+      #CIRCUMFERENCE = 2 * Math.PI * 126; // r=126
+
+      constructor() {
+        this.#ring.style.strokeDasharray = this.#CIRCUMFERENCE;
+        this.#ring.style.strokeDashoffset = 0;
+      }
+
+      updateTime(seconds) {
+        const m = String(Math.floor(seconds / 60)).padStart(2, '0');
+        const s = String(seconds % 60).padStart(2, '0');
+        this.#timeEl.textContent = `${m}:${s}`;
+      }
+
+      updateProgress(ratio) {
+        const offset = this.#CIRCUMFERENCE * (1 - ratio);
+        this.#ring.style.strokeDashoffset = offset;
+      }
+
+      updateMode(modeConfig) {
+        this.#labelEl.textContent = modeConfig.label;
+        this.#ring.style.stroke = modeConfig.color;
+        this.#btnStart.style.background = modeConfig.color;
+      }
+
+      setButtonState(isRunning) {
+        this.#btnStart.textContent = isRunning ? 'Pause' : 'Start';
+        this.#btnStart.classList.toggle('running', isRunning);
+      }
+
+      updateDots(completed) {
+        const inCycle = completed % 4;
+        this.#dots.forEach((dot, i) => {
+          dot.classList.toggle('done', i < inCycle);
+        });
+      }
+
+      showNotification(message) {
+        this.#notifEl.textContent = message;
+        this.#notifEl.classList.add('show');
+        if (this.#notifTimer) clearTimeout(this.#notifTimer);
+        this.#notifTimer = setTimeout(() => {
+          this.#notifEl.classList.remove('show');
+        }, 3000);
+      }
+
+      setActiveModeTab(mode) {
+        document.querySelectorAll('.mode-tab').forEach(tab => {
+          tab.classList.toggle('active', tab.dataset.mode === mode);
+        });
+      }
+    }
+
+    // ─── PomodoroApp クラス ───────────────────────────────────
+    // アプリ全体のオーケストレーション（Timer・Session・Display を協調）
+    class PomodoroApp {
+      #session = new PomodoroSession();
+      #display = new TimerDisplay();
+      #timer;
+
+      constructor() {
+        const cfg = this.#session.modeConfig;
+        this.#timer = new Timer(cfg.duration, this.#onTick, this.#onComplete);
+
+        this.#display.updateTime(cfg.duration);
+        this.#display.updateMode(cfg);
+        this.#display.updateProgress(1);
+        this.#display.updateDots(0);
+
+        document.getElementById('btn-start').addEventListener('click', () => this.#toggleTimer());
+        document.getElementById('btn-reset').addEventListener('click', () => this.#resetTimer());
+        document.getElementById('btn-skip').addEventListener('click', () => this.#skip());
+        document.getElementById('mode-tabs').addEventListener('click', e => {
+          const tab = e.target.closest('.mode-tab');
+          if (tab) this.#switchMode(tab.dataset.mode);
+        });
+      }
+
+      #onTick = (remaining) => {
+        this.#display.updateTime(remaining);
+        this.#display.updateProgress(remaining / this.#timer.duration);
+      };
+
+      #onComplete = () => {
+        this.#display.setButtonState(false);
+        this.#playBeep();
+
+        const isWork = this.#session.currentMode === 'work';
+        if (isWork) {
+          const nextMode = this.#session.completeWork();
+          this.#display.updateDots(this.#session.completedWork);
+          this.#display.showNotification('お疲れ様！休憩しましょう 🎉');
+          this.#applyMode(nextMode);
+        } else {
+          this.#session.completeBreak();
+          this.#display.showNotification('休憩終了！集中しましょう 💪');
+          this.#applyMode('work');
+        }
+      };
+
+      #toggleTimer() {
+        if (this.#timer.isRunning) {
+          this.#timer.pause();
+          this.#display.setButtonState(false);
+        } else {
+          this.#timer.start();
+          this.#display.setButtonState(true);
+        }
+      }
+
+      #resetTimer() {
+        this.#timer.reset();
+        this.#display.setButtonState(false);
+        this.#display.updateProgress(1);
+      }
+
+      #skip() {
+        this.#timer.pause();
+        this.#onComplete();
+      }
+
+      #switchMode(mode) {
+        this.#session.setMode(mode);
+        this.#applyMode(mode);
+      }
+
+      #applyMode(mode) {
+        this.#session.setMode(mode);
+        const cfg = this.#session.modeConfig;
+        this.#timer.reset(cfg.duration);
+        this.#display.updateMode(cfg);
+        this.#display.updateProgress(1);
+        this.#display.setButtonState(false);
+        this.#display.setActiveModeTab(mode);
+      }
+
+      #playBeep() {
+        try {
+          const ctx = new AudioContext();
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(880, ctx.currentTime);
+          gain.gain.setValueAtTime(0.3, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 1);
+          osc.start(ctx.currentTime);
+          osc.stop(ctx.currentTime + 1);
+        } catch (_) {}
+      }
+    }
+
+    // アプリ起動
+    const app = new PomodoroApp();
+  </script>
+</body>
+</html>
